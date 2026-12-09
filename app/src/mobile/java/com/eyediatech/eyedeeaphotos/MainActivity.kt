@@ -119,21 +119,13 @@ class MainActivity : AppCompatActivity() {
                 put("user", JSONObject(userJsonRaw))
                 put("role", role)
                 put("targetUrl", targetUrl)
-                // ADDING BASE_URL TO THE PAYLOAD SO THE TV RECEIVER CAN COMMUNICATE WITH THE CORRECT BACKEND!
-                put("apiUrl", BuildConfig.BASE_URL)
             }.toString()
 
-            // The custom channel might not be fully ready on the receiver side when onSessionStarted fires.
-            // Queue it to fire after a short delay so the receiver has time to set up the message listener.
-            Handler(Looper.getMainLooper()).postDelayed({
-                try {
-                    castSession?.sendMessage(CAST_NAMESPACE, payload)
-                    Log.d("CAST_DEBUG", "Sent delayed auth payload to cast receiver. Target URL: $targetUrl")
-                } catch (e: Exception) {
-                    Log.e("CAST_DEBUG", "Failed to send delayed auth token to cast", e)
-                }
-            }, 1000)
-
+            // When a session is resumed or just started, it might take a split second for the custom channel to be fully ready.
+            // Only send the payload if we are actually viewing the page on our phone that we want to cast
+            castSession?.sendMessage(CAST_NAMESPACE, payload)
+            
+            Log.d("CAST_DEBUG", "Sent auth payload to cast receiver. Target URL: $targetUrl")
         } catch (e: Exception) {
             Log.e("CAST_DEBUG", "Failed to send auth token to cast", e)
         }
@@ -1187,6 +1179,7 @@ class MainActivity : AppCompatActivity() {
         if (isMenuExpanded) {
             settingsIcon?.setImageResource(R.drawable.ic_close)
             settingsIcon?.alpha = 1.0f
+            settingsIcon?.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#0EA5E9"))
             
             if (queueBadge?.visibility == View.VISIBLE) {
                 queueBadge?.visibility = View.GONE
@@ -1214,6 +1207,7 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             settingsIcon?.setImageResource(R.drawable.ic_menu)
+            settingsIcon?.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#333333"))
             
             if (uploadActionBadge?.visibility == View.VISIBLE) {
                 uploadActionBadge?.visibility = View.GONE

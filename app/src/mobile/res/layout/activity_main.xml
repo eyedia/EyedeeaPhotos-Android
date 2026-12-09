@@ -172,7 +172,7 @@
             android:contentDescription="@string/account_uploads"
             android:alpha="0.4"
             android:background="@drawable/circle_avatar_bg"
-            android:backgroundTint="#0EA5E9"
+            android:backgroundTint="#333333"
             app:tint="@android:color/white" />
 
         <TextView
