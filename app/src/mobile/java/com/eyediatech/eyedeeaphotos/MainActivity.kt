@@ -1178,8 +1178,9 @@ class MainActivity : AppCompatActivity() {
         
         if (isMenuExpanded) {
             settingsIcon?.setImageResource(R.drawable.ic_close)
-            settingsIcon?.alpha = 1.0f
-            settingsIcon?.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#0EA5E9"))
+            settingsIcon?.alpha = 0.5f
+            // Set the active hamburger icon to a lighter blue, keeping menu items the brighter blue
+            settingsIcon?.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#023f5e"))
             
             if (queueBadge?.visibility == View.VISIBLE) {
                 queueBadge?.visibility = View.GONE
