@@ -53,6 +53,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var offlineSyncAdapter: OfflineSyncAdapter
     
     private var isSyncing = false
+    private var tapCount = 0
+    private var lastTapTime = 0L
 
     private val pickImagesLauncher = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         if (uris.isNotEmpty()) {
@@ -163,6 +165,27 @@ class SettingsActivity : AppCompatActivity() {
         updateUserUI()
         
         binding.versionTextView.text = getString(com.eyediatech.eyedeeaphotos.R.string.version_info, com.eyediatech.eyedeeaphotos.BuildConfig.VERSION_NAME)
+
+        binding.versionTextView.setOnClickListener {
+            val currentTime = System.currentTimeMillis()
+            if (currentTime - lastTapTime < 500) {
+                tapCount++
+            } else {
+                tapCount = 1
+            }
+            lastTapTime = currentTime
+
+            if (tapCount >= 5) {
+                tapCount = 0
+                if (binding.troubleshootingPanel.visibility == View.VISIBLE) {
+                    binding.troubleshootingPanel.visibility = View.GONE
+                    Toast.makeText(this, "Troubleshooting panel hidden", Toast.LENGTH_SHORT).show()
+                } else {
+                    binding.troubleshootingPanel.visibility = View.VISIBLE
+                    Toast.makeText(this, "Troubleshooting panel shown", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
 
         binding.logoutButton.setOnClickListener { logout() }
         
