@@ -69,8 +69,6 @@ class MainActivity : AppCompatActivity() {
     private var castActionContainer: View? = null
     private var aiChatActionContainer: View? = null
     private var aiChatIcon: View? = null
-    private var aiChatWebView: WebView? = null
-    private var aiChatCloseBtn: View? = null
     private var isAiChatEnabled = false
     private var aiChatUrl: String = ""
 
@@ -121,13 +119,21 @@ class MainActivity : AppCompatActivity() {
                 put("user", JSONObject(userJsonRaw))
                 put("role", role)
                 put("targetUrl", targetUrl)
+                // ADDING BASE_URL TO THE PAYLOAD SO THE TV RECEIVER CAN COMMUNICATE WITH THE CORRECT BACKEND!
+                put("apiUrl", BuildConfig.BASE_URL)
             }.toString()
 
-            // When a session is resumed or just started, it might take a split second for the custom channel to be fully ready.
-            // Only send the payload if we are actually viewing the page on our phone that we want to cast
-            castSession?.sendMessage(CAST_NAMESPACE, payload)
-            
-            Log.d("CAST_DEBUG", "Sent auth payload to cast receiver. Target URL: $targetUrl")
+            // The custom channel might not be fully ready on the receiver side when onSessionStarted fires.
+            // Queue it to fire after a short delay so the receiver has time to set up the message listener.
+            Handler(Looper.getMainLooper()).postDelayed({
+                try {
+                    castSession?.sendMessage(CAST_NAMESPACE, payload)
+                    Log.d("CAST_DEBUG", "Sent delayed auth payload to cast receiver. Target URL: $targetUrl")
+                } catch (e: Exception) {
+                    Log.e("CAST_DEBUG", "Failed to send delayed auth token to cast", e)
+                }
+            }, 1000)
+
         } catch (e: Exception) {
             Log.e("CAST_DEBUG", "Failed to send auth token to cast", e)
         }
@@ -267,6 +273,28 @@ class MainActivity : AppCompatActivity() {
             Log.e("UPLOAD_DEBUG", "Failed to parse openNativeUpload payload", e)
             startNativeUpload(albumPath = null, showCuratedChoice = false)
             true
+        }
+    }
+
+    private fun handleIntentDeepLink(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (uri.scheme == "eyedeea") {
+            when (uri.host) {
+                "upload" -> handleUploadDeepLink(uri)
+                "assistant" -> handleAssistantDeepLink(uri)
+            }
+        }
+    }
+
+    private fun handleAssistantDeepLink(uri: Uri?) {
+        Log.d("AICHAT", "handleAssistantDeepLink called with uri=$uri")
+        if (uri == null) return
+        if (uri.scheme != "eyedeea" || uri.host != "assistant") return
+        val action = uri.getQueryParameter("action") ?: "toggle"
+        val js = "window.dispatchEvent(new CustomEvent('eyedeea:assistant:set', { detail: { action: '$action' } }));"
+        Log.d("AICHAT", "Evaluating JS from deeplink: $js")
+        webView.evaluateJavascript(js) { result -> 
+            Log.d("AICHAT", "JS evaluation result: $result") 
         }
     }
 
@@ -463,7 +491,7 @@ class MainActivity : AppCompatActivity() {
         setSupportActionBar(toolbar)
         supportActionBar?.setDisplayShowTitleEnabled(false)
 
-        handleUploadDeepLink(intent?.data)
+        handleIntentDeepLink(intent)
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
@@ -715,8 +743,6 @@ class MainActivity : AppCompatActivity() {
         castActionContainer = findViewById(R.id.castActionContainer)
         aiChatActionContainer = findViewById(R.id.aiChatActionContainer)
         aiChatIcon = findViewById(R.id.aiChatIcon)
-        aiChatWebView = findViewById(R.id.aiChatWebView)
-        aiChatCloseBtn = findViewById(R.id.aiChatCloseBtn)
 
         uploadIcon = findViewById(R.id.uploadIcon)
         settingsActionIcon = findViewById(R.id.settingsActionIcon)
@@ -725,31 +751,17 @@ class MainActivity : AppCompatActivity() {
 
         settingsButtonContainer?.bringToFront()
         
-        aiChatCloseBtn?.setOnClickListener {
-            aiChatWebView?.visibility = View.GONE
-            aiChatCloseBtn?.visibility = View.GONE
-            settingsButtonContainer?.visibility = View.VISIBLE
-        }
-        
-        aiChatWebView?.settings?.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            databaseEnabled = true
-            allowFileAccess = true
-            allowContentAccess = true
-            mediaPlaybackRequiresUserGesture = false
-        }
-        aiChatWebView?.webViewClient = WebViewClient()
-        
         aiChatIcon?.setOnClickListener {
+            Log.d("AICHAT", "aiChatIcon clicked. isAiChatEnabled=$isAiChatEnabled")
             toggleMenu()
-            if (aiChatUrl.isNotEmpty()) {
-                aiChatWebView?.visibility = View.VISIBLE
-                aiChatCloseBtn?.visibility = View.VISIBLE
-                settingsButtonContainer?.visibility = View.GONE
-                aiChatWebView?.loadUrl(aiChatUrl)
-                aiChatWebView?.bringToFront()
-                aiChatCloseBtn?.bringToFront()
+            if (isAiChatEnabled) {
+                val js = "window.dispatchEvent(new CustomEvent('eyedeea:assistant:set', { detail: { action: 'toggle' } }));"
+                Log.d("AICHAT", "Evaluating JS from icon click: $js")
+                webView.evaluateJavascript(js) { result -> 
+                    Log.d("AICHAT", "JS evaluation result: $result") 
+                }
+            } else {
+                Log.d("AICHAT", "AI Chat is not enabled. Skipping JS evaluation.")
             }
         }
         
@@ -870,6 +882,10 @@ class MainActivity : AppCompatActivity() {
                     handleUploadDeepLink(uri)
                     return true
                 }
+                if (uri != null && uri.scheme == "eyedeea" && uri.host == "assistant") {
+                    handleAssistantDeepLink(uri)
+                    return true
+                }
                 if (uri != null && authRepository.isAuthenticated()) {
                     val baseUrlUri = Uri.parse(BuildConfig.BASE_URL)
                     val hostOk = if (BuildConfig.DEBUG) uri.host == baseUrlUri.host else (uri.host?.endsWith("eyedeeaphotos.com") == true || uri.host == baseUrlUri.host)
@@ -903,6 +919,10 @@ class MainActivity : AppCompatActivity() {
                         val deepLinkUri = Uri.parse(url)
                         if (deepLinkUri.scheme == "eyedeea" && deepLinkUri.host == "upload") {
                             handleUploadDeepLink(deepLinkUri)
+                            return true
+                        }
+                        if (deepLinkUri.scheme == "eyedeea" && deepLinkUri.host == "assistant") {
+                            handleAssistantDeepLink(deepLinkUri)
                             return true
                         }
                     } catch (_: Exception) {
@@ -1071,18 +1091,6 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (aiChatWebView?.visibility == View.VISIBLE) {
-                    val aiHistory = aiChatWebView?.copyBackForwardList()
-                    if (aiChatWebView?.canGoBack() == true && (aiHistory?.currentIndex ?: 0) > 0) {
-                        aiChatWebView?.goBack()
-                    } else {
-                        aiChatWebView?.visibility = View.GONE
-                        aiChatCloseBtn?.visibility = View.GONE
-                        settingsButtonContainer?.visibility = View.VISIBLE
-                    }
-                    return
-                }
-
                 val history = webView.copyBackForwardList()
                 val currentIndex = history.currentIndex
                 Log.d("BACK_BTN", "handleOnBackPressed. History size: ${history.size}, currentIndex: $currentIndex, currentUrl: ${webView.url}")
