@@ -53,23 +53,6 @@
                     android:orientation="horizontal"
                     android:padding="16dp">
 
-                    <ImageView
-                        android:id="@+id/logoLinkButton"
-                        android:layout_width="64dp"
-                        android:layout_height="64dp"
-                        android:scaleType="fitCenter"
-                        android:src="@drawable/app_logo"
-                        android:contentDescription="@string/visit_website"
-                        android:foreground="?attr/selectableItemBackground"
-                        tools:targetApi="m" />
-
-                    <View
-                        android:layout_width="1dp"
-                        android:layout_height="40dp"
-                        android:layout_marginStart="12dp"
-                        android:layout_marginEnd="12dp"
-                        android:background="@color/divider_color" />
-
                     <TextView
                         android:id="@+id/avatarTextView"
                         android:layout_width="48dp"
@@ -247,7 +230,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="No active subscriptions."
+                        android:text="You can offline sync albums by selecting an album, choosing the 'sync to device' option, and managing the sync from here."
                         android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -298,16 +281,43 @@
                 android:layout_height="0dp"
                 android:layout_weight="1" />
 
-            <TextView
-                android:id="@+id/versionTextView"
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_horizontal"
                 android:layout_marginTop="24dp"
                 android:layout_marginBottom="16dp"
-                android:textColor="#94A3B8"
-                android:textSize="11sp"
-                tools:text="Version 1.14" />
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:id="@+id/logoLinkButton"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/app_logo"
+                    android:contentDescription="@string/visit_website"
+                    android:foreground="?attr/selectableItemBackground"
+                    tools:targetApi="m" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Eyedeea Photos"
+                    android:layout_marginTop="8dp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/versionTextView"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="#94A3B8"
+                    android:textSize="11sp"
+                    tools:text="Version 1.14" />
+            </LinearLayout>
 
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>

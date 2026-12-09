@@ -64,12 +64,21 @@ class MainActivity : AppCompatActivity() {
     private var tokenInjectionCount = 0
     private var settingsIcon: ImageView? = null
     private var settingsButtonContainer: View? = null
-    private var expandedMenuContainer: View? = null
+    private var uploadActionContainer: View? = null
+    private var settingsActionContainer: View? = null
+    private var castActionContainer: View? = null
+    private var aiChatActionContainer: View? = null
+    private var aiChatIcon: View? = null
+    private var aiChatWebView: WebView? = null
+    private var aiChatCloseBtn: View? = null
+    private var isAiChatEnabled = false
+    private var aiChatUrl: String = ""
+
     private var uploadIcon: View? = null
     private var settingsActionIcon: View? = null
     private var isMenuExpanded = false
     private var queueBadge: TextView? = null
-    private var settingsActionBadge: TextView? = null
+    private var uploadActionBadge: TextView? = null
     private val storagePermissionRequestCode = 1001
 
     private val CAST_NAMESPACE = "urn:x-cast:com.eyediatech.eyedeeaphotos"
@@ -102,7 +111,7 @@ class MainActivity : AppCompatActivity() {
         val refreshToken = authRepository.getRefreshToken() ?: ""
         
         // Always force the TV to load /view, as that is the intended cast target surface
-        val targetUrl = "https://www.eyedeeaphotos.com/view"
+        val targetUrl = BuildConfig.VIEW_URL
         
         try {
             val payload = JSONObject().apply {
@@ -494,7 +503,7 @@ class MainActivity : AppCompatActivity() {
         return try {
             val uri = Uri.parse(url)
             val baseHost = Uri.parse(BuildConfig.BASE_URL).host
-            val hostOk = uri.host?.endsWith("eyedeeaphotos.com") == true || uri.host == baseHost
+            val hostOk = if (BuildConfig.DEBUG) uri.host == baseHost else (uri.host?.endsWith("eyedeeaphotos.com") == true || uri.host == baseHost)
             val path = uri.path ?: ""
             val isAuthPage = path == "" || path == "/" ||
                 path.startsWith("/login") || path.startsWith("/app-login") ||
@@ -700,14 +709,53 @@ class MainActivity : AppCompatActivity() {
         // --- Settings Icon for Mobile Flavor ---
         settingsButtonContainer = findViewById(R.id.settingsButtonContainer)
         settingsIcon = findViewById(R.id.settingsIcon)
-        expandedMenuContainer = findViewById(R.id.expandedMenuContainer)
+        
+        uploadActionContainer = findViewById(R.id.uploadActionContainer)
+        settingsActionContainer = findViewById(R.id.settingsActionContainer)
+        castActionContainer = findViewById(R.id.castActionContainer)
+        aiChatActionContainer = findViewById(R.id.aiChatActionContainer)
+        aiChatIcon = findViewById(R.id.aiChatIcon)
+        aiChatWebView = findViewById(R.id.aiChatWebView)
+        aiChatCloseBtn = findViewById(R.id.aiChatCloseBtn)
+
         uploadIcon = findViewById(R.id.uploadIcon)
         settingsActionIcon = findViewById(R.id.settingsActionIcon)
         queueBadge = findViewById(R.id.queueBadge)
-        settingsActionBadge = findViewById(R.id.settingsActionBadge)
+        uploadActionBadge = findViewById(R.id.uploadActionBadge)
 
         settingsButtonContainer?.bringToFront()
-        expandedMenuContainer?.bringToFront()
+        
+        aiChatCloseBtn?.setOnClickListener {
+            aiChatWebView?.visibility = View.GONE
+            aiChatCloseBtn?.visibility = View.GONE
+            settingsButtonContainer?.visibility = View.VISIBLE
+        }
+        
+        aiChatWebView?.settings?.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            allowFileAccess = true
+            allowContentAccess = true
+            mediaPlaybackRequiresUserGesture = false
+        }
+        aiChatWebView?.webViewClient = WebViewClient()
+        
+        aiChatIcon?.setOnClickListener {
+            toggleMenu()
+            if (aiChatUrl.isNotEmpty()) {
+                aiChatWebView?.visibility = View.VISIBLE
+                aiChatCloseBtn?.visibility = View.VISIBLE
+                settingsButtonContainer?.visibility = View.GONE
+                aiChatWebView?.loadUrl(aiChatUrl)
+                aiChatWebView?.bringToFront()
+                aiChatCloseBtn?.bringToFront()
+            }
+        }
+        
+        isAiChatEnabled = sharedPreferences.getBoolean("isAiChatEnabled", false)
+        aiChatUrl = sharedPreferences.getString("aiChatUrl", "") ?: ""
+        checkAiChatAvailability()
 
         if (settingsButtonContainer != null) {
             settingsButtonContainer?.setOnClickListener {
@@ -753,18 +801,18 @@ class MainActivity : AppCompatActivity() {
                         val countText = if (photos.size > 99) "99+" else photos.size.toString()
                         if (isMenuExpanded) {
                             queueBadge?.visibility = View.GONE
-                            settingsActionBadge?.visibility = View.VISIBLE
-                            settingsActionBadge?.text = countText
+                            uploadActionBadge?.visibility = View.VISIBLE
+                            uploadActionBadge?.text = countText
                             settingsIcon?.alpha = 1.0f
                         } else {
                             queueBadge?.visibility = View.VISIBLE
                             queueBadge?.text = countText
-                            settingsActionBadge?.visibility = View.GONE
+                            uploadActionBadge?.visibility = View.GONE
                             settingsIcon?.alpha = 1.0f
                         }
                     } else {
                         queueBadge?.visibility = View.GONE
-                        settingsActionBadge?.visibility = View.GONE
+                        uploadActionBadge?.visibility = View.GONE
                         if (!isMenuExpanded) {
                             settingsIcon?.alpha = 0.4f
                         }
@@ -783,7 +831,8 @@ class MainActivity : AppCompatActivity() {
                         val baseUrlUri = Uri.parse(BuildConfig.BASE_URL)
                         
                         // Check if the URL belongs to our backend host (fuzzy match for production, exact for debug)
-                        if (uri.host?.endsWith("eyedeeaphotos.com") == true || uri.host == baseUrlUri.host) {
+                        val hostOk = if (BuildConfig.DEBUG) uri.host == baseUrlUri.host else (uri.host?.endsWith("eyedeeaphotos.com") == true || uri.host == baseUrlUri.host)
+                        if (hostOk) {
                             val path = uri.path ?: ""
                             // The API team redirects to /app-login for unauthenticated apps
                             val isUnauthenticatedPage = path == "" || path == "/" || path.startsWith("/login") || path.startsWith("/app-login") || path.startsWith("/home") || path.startsWith("/auth")
@@ -823,7 +872,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (uri != null && authRepository.isAuthenticated()) {
                     val baseUrlUri = Uri.parse(BuildConfig.BASE_URL)
-                    if (uri.host?.endsWith("eyedeeaphotos.com") == true || uri.host == baseUrlUri.host) {
+                    val hostOk = if (BuildConfig.DEBUG) uri.host == baseUrlUri.host else (uri.host?.endsWith("eyedeeaphotos.com") == true || uri.host == baseUrlUri.host)
+                    if (hostOk) {
                         val path = uri.path ?: ""
                         if (path == "" || path == "/" || path.startsWith("/login") || path.startsWith("/app-login") || path.startsWith("/home") || path.startsWith("/auth")) {
                             val reason = uri.getQueryParameter("reason")
@@ -863,7 +913,8 @@ class MainActivity : AppCompatActivity() {
                     try {
                         val uri = Uri.parse(url)
                         val baseUrlUri = Uri.parse(BuildConfig.BASE_URL)
-                        if (uri.host?.endsWith("eyedeeaphotos.com") == true || uri.host == baseUrlUri.host) {
+                        val hostOk = if (BuildConfig.DEBUG) uri.host == baseUrlUri.host else (uri.host?.endsWith("eyedeeaphotos.com") == true || uri.host == baseUrlUri.host)
+                        if (hostOk) {
                             val path = uri.path ?: ""
                             if (path == "" || path == "/" || path.startsWith("/login") || path.startsWith("/app-login") || path.startsWith("/home") || path.startsWith("/auth")) {
                                 val reason = uri.getQueryParameter("reason")
@@ -896,7 +947,8 @@ class MainActivity : AppCompatActivity() {
                     try {
                         val uri = Uri.parse(url)
                         val baseUrlUri = Uri.parse(BuildConfig.BASE_URL)
-                        if (uri.host?.endsWith("eyedeeaphotos.com") == true || uri.host == baseUrlUri.host) {
+                        val hostOk = if (BuildConfig.DEBUG) uri.host == baseUrlUri.host else (uri.host?.endsWith("eyedeeaphotos.com") == true || uri.host == baseUrlUri.host)
+                        if (hostOk) {
                             view?.post {
                                 injectTokenOnly(view)
                             }
@@ -1019,6 +1071,18 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (aiChatWebView?.visibility == View.VISIBLE) {
+                    val aiHistory = aiChatWebView?.copyBackForwardList()
+                    if (aiChatWebView?.canGoBack() == true && (aiHistory?.currentIndex ?: 0) > 0) {
+                        aiChatWebView?.goBack()
+                    } else {
+                        aiChatWebView?.visibility = View.GONE
+                        aiChatCloseBtn?.visibility = View.GONE
+                        settingsButtonContainer?.visibility = View.VISIBLE
+                    }
+                    return
+                }
+
                 val history = webView.copyBackForwardList()
                 val currentIndex = history.currentIndex
                 Log.d("BACK_BTN", "handleOnBackPressed. History size: ${history.size}, currentIndex: $currentIndex, currentUrl: ${webView.url}")
@@ -1054,31 +1118,115 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun checkAiChatAvailability() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val url = java.net.URL("${BuildConfig.BASE_URL.removeSuffix("/")}/api/v1/agent/availability")
+                val connection = url.openConnection() as HttpURLConnection
+                connection.requestMethod = "GET"
+                
+                // Pass auth token if available, in case the endpoint requires it
+                val token = authRepository.getToken()
+                if (!token.isNullOrBlank()) {
+                    connection.setRequestProperty("Authorization", "Bearer $token")
+                }
+                
+                if (connection.responseCode == 200) {
+                    val input = connection.inputStream.bufferedReader().use { it.readText() }
+                    val json = org.json.JSONObject(input)
+                    isAiChatEnabled = json.optBoolean("enabled", false)
+                    
+                    var fetchedUrl = json.optString("url", "")
+                    // Fix localhost routing when testing on device via nip.io
+                    if (BuildConfig.DEBUG && fetchedUrl.contains("localhost")) {
+                        fetchedUrl = fetchedUrl.replace("localhost", "192.168.86.100.nip.io")
+                    }
+                    aiChatUrl = fetchedUrl
+                    
+                    sharedPreferences.edit {
+                        putBoolean("isAiChatEnabled", isAiChatEnabled)
+                        putString("aiChatUrl", aiChatUrl)
+                    }
+                    
+                    Log.d("AICHAT", "Chat availability updated. Enabled: $isAiChatEnabled, URL: $aiChatUrl")
+                } else {
+                    Log.e("AICHAT", "Failed to check AI chat availability: HTTP ${connection.responseCode}")
+                }
+            } catch (e: Exception) {
+                Log.e("AICHAT", "Failed to check AI chat availability", e)
+            }
+        }
+    }
+
     private fun toggleMenu() {
         isMenuExpanded = !isMenuExpanded
+        
+        val radius = 90f * resources.displayMetrics.density
+        
+        // Define active containers
+        val activeContainers = mutableListOf<View>()
+        if (isAiChatEnabled) {
+            aiChatActionContainer?.let { activeContainers.add(it) }
+        } else {
+            aiChatActionContainer?.visibility = View.GONE
+        }
+        castActionContainer?.let { activeContainers.add(it) }
+        uploadActionContainer?.let { activeContainers.add(it) }
+        settingsActionContainer?.let { activeContainers.add(it) }
+        
+        val count = activeContainers.size
+        
         if (isMenuExpanded) {
-            expandedMenuContainer?.visibility = View.VISIBLE
             settingsIcon?.setImageResource(R.drawable.ic_close)
             settingsIcon?.alpha = 1.0f
             
-            // Move badge from hamburger to settings gear
             if (queueBadge?.visibility == View.VISIBLE) {
                 queueBadge?.visibility = View.GONE
-                settingsActionBadge?.visibility = View.VISIBLE
-                settingsActionBadge?.text = queueBadge?.text
+                uploadActionBadge?.visibility = View.VISIBLE
+                uploadActionBadge?.text = queueBadge?.text
+            }
+            
+            for (i in 0 until count) {
+                val container = activeContainers[i]
+                container.visibility = View.VISIBLE
+                container.alpha = 0f
+                container.bringToFront()
+                
+                val angle = Math.PI + (Math.PI / 2) * i / (count - 1).coerceAtLeast(1)
+                val tx = (Math.cos(angle) * radius).toFloat()
+                val ty = (Math.sin(angle) * radius).toFloat()
+                
+                container.animate()
+                    .translationX(tx)
+                    .translationY(ty)
+                    .alpha(1f)
+                    .setDuration(250)
+                    .setInterpolator(android.view.animation.OvershootInterpolator())
+                    .start()
             }
         } else {
-            expandedMenuContainer?.visibility = View.GONE
             settingsIcon?.setImageResource(R.drawable.ic_menu)
             
-            // Move badge back to hamburger
-            if (settingsActionBadge?.visibility == View.VISIBLE) {
-                settingsActionBadge?.visibility = View.GONE
+            if (uploadActionBadge?.visibility == View.VISIBLE) {
+                uploadActionBadge?.visibility = View.GONE
                 queueBadge?.visibility = View.VISIBLE
-                queueBadge?.text = settingsActionBadge?.text
+                queueBadge?.text = uploadActionBadge?.text
                 settingsIcon?.alpha = 1.0f
             } else {
                 settingsIcon?.alpha = 0.4f
+            }
+            
+            for (container in activeContainers) {
+                container.animate()
+                    .translationX(0f)
+                    .translationY(0f)
+                    .alpha(0f)
+                    .setDuration(200)
+                    .setInterpolator(android.view.animation.AnticipateInterpolator())
+                    .withEndAction {
+                        container.visibility = View.INVISIBLE
+                    }
+                    .start()
             }
         }
     }

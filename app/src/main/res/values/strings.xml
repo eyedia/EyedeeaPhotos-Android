@@ -10,7 +10,7 @@
     <string name="user_name_placeholder">User Name</string>
     <string name="email_placeholder">email@example.com</string>
     <string name="logout">Logout</string>
-    <string name="photo_queue">Photo Queue</string>
+    <string name="photo_queue">Photo Upload Queue</string>
     <string name="no_photos_in_queue">No photos in queue. You can share photos from your gallery to Eyedeea Photos or add them here.</string>
     <string name="next_scheduled_sync">Photos are synced automatically every hour. You can continue adding photos.</string>
     <string name="next_scheduled_sync_empty">Photos are synced automatically every hour. You can continue adding photos.</string>

@@ -167,7 +167,8 @@ class SettingsActivity : AppCompatActivity() {
         binding.logoutButton.setOnClickListener { logout() }
         
         binding.logoLinkButton.setOnClickListener {
-            val browserIntent = Intent(Intent.ACTION_VIEW, "https://www.eyedeeaphotos.com/".toUri())
+            val baseUrl = com.eyediatech.eyedeeaphotos.BuildConfig.BASE_URL
+            val browserIntent = Intent(Intent.ACTION_VIEW, baseUrl.toUri())
             startActivity(browserIntent)
         }
 
