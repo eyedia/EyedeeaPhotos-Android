@@ -6,7 +6,8 @@ import com.eyediatech.eyedeeaphotos.sync.OfflineSyncCoordinator
 class EyedeeaPhotosJsBridge(
     private val syncCoordinator: OfflineSyncCoordinator,
     private val onOpenNativeUpload: ((String?) -> Boolean)? = null,
-    private val onClearSession: (() -> Unit)? = null
+    private val onClearSession: (() -> Unit)? = null,
+    private val onAiChatStateChanged: ((Boolean) -> Unit)? = null
 ) {
     @JavascriptInterface
     fun requestOfflineSync(jsonPayload: String?): Boolean {
@@ -33,5 +34,13 @@ class EyedeeaPhotosJsBridge(
     @JavascriptInterface
     fun clearSession() {
         onClearSession?.invoke()
+    }
+
+    /**
+     * Notifies the app whether the AI chat is currently visible on the screen.
+     */
+    @JavascriptInterface
+    fun setAiChatState(isOpen: Boolean) {
+        onAiChatStateChanged?.invoke(isOpen)
     }
 }

@@ -71,6 +71,7 @@ class MainActivity : AppCompatActivity() {
     private var aiChatIcon: View? = null
     private var isAiChatEnabled = false
     private var aiChatUrl: String = ""
+    private var isAiChatOpen = false
 
     private var uploadIcon: View? = null
     private var settingsActionIcon: View? = null
@@ -643,11 +644,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateSettingsIconVisibility(url: String?) {
         val isAtView = url?.contains("/view", ignoreCase = true) == true
-        Log.d("UI_DEBUG", "Updating icon visibility. URL: $url, isAtView: $isAtView")
+        Log.d("UI_DEBUG", "Updating icon visibility. URL: $url, isAtView: $isAtView, isAiChatOpen: $isAiChatOpen")
         
         updateKeepAwake(isAtView)
 
-        val visibility = if (isAtView) View.GONE else View.VISIBLE
+        val visibility = if (isAtView || isAiChatOpen) View.GONE else View.VISIBLE
         settingsIcon?.visibility = visibility
         settingsButtonContainer?.visibility = visibility
         if (visibility == View.GONE && isMenuExpanded) {
@@ -714,6 +715,14 @@ class MainActivity : AppCompatActivity() {
                         }
                         startActivity(Intent(this@MainActivity, LoginActivity::class.java))
                         finish()
+                    }
+                },
+                onAiChatStateChanged = { isOpen ->
+                    runOnUiThread {
+                        if (isAiChatOpen != isOpen) {
+                            isAiChatOpen = isOpen
+                            updateSettingsIconVisibility(webView.url)
+                        }
                     }
                 }
             ),
