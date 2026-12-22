@@ -20,11 +20,18 @@ class WebViewSwipeRefreshLayout @JvmOverloads constructor(
     /** Touches that begin above this Y are not intercepted (status bar / shade). */
     var topGestureExclusionPx: Float = 0f
 
+    /**
+     * Inner page panes can scroll while WebView.scrollY stays 0. The page reports
+     * that state through the JS bridge so pull-to-refresh does not steal upward swipes.
+     */
+    @Volatile
+    var contentCanScrollUp: Boolean = false
+
     private var ignoreGesture = false
 
     override fun canChildScrollUp(): Boolean {
         val wv = webView ?: return super.canChildScrollUp()
-        return wv.scrollY > 0 || wv.canScrollVertically(-1)
+        return contentCanScrollUp || wv.scrollY > 0 || wv.canScrollVertically(-1)
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {

@@ -7,7 +7,8 @@ class EyedeeaPhotosJsBridge(
     private val syncCoordinator: OfflineSyncCoordinator,
     private val onOpenNativeUpload: ((String?) -> Boolean)? = null,
     private val onClearSession: (() -> Unit)? = null,
-    private val onAiChatStateChanged: ((Boolean) -> Unit)? = null
+    private val onAiChatStateChanged: ((Boolean) -> Unit)? = null,
+    private val onContentCanScrollUp: ((Boolean) -> Unit)? = null
 ) {
     @JavascriptInterface
     fun requestOfflineSync(jsonPayload: String?): Boolean {
@@ -42,5 +43,15 @@ class EyedeeaPhotosJsBridge(
     @JavascriptInterface
     fun setAiChatState(isOpen: Boolean) {
         onAiChatStateChanged?.invoke(isOpen)
+    }
+
+    /**
+     * Reports whether the page or an inner scroller can still scroll up.
+     * SwipeRefreshLayout uses this because WebView.scrollY stays 0 when the
+     * library scrolls inside overflow panes.
+     */
+    @JavascriptInterface
+    fun setContentCanScrollUp(canScrollUp: Boolean) {
+        onContentCanScrollUp?.invoke(canScrollUp)
     }
 }

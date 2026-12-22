@@ -451,6 +451,7 @@ class MainActivity : AppCompatActivity() {
             val restored = savedInstanceState != null && webView.restoreState(savedInstanceState) != null
             if (restored && !webView.url.isNullOrBlank()) {
                 Log.d("WEBVIEW_DEBUG", "Restored WebView state; url=${webView.url}")
+                injectNativeScrollHook(webView)
             } else {
                 Log.d("WEBVIEW_DEBUG", "Loading: $urlToLoad (restored=$restored)")
                 webView.loadUrl(urlToLoad)
@@ -724,6 +725,9 @@ class MainActivity : AppCompatActivity() {
                             updateSettingsIconVisibility(webView.url)
                         }
                     }
+                },
+                onContentCanScrollUp = { canScrollUp ->
+                    swipeRefreshLayout.contentCanScrollUp = canScrollUp
                 }
             ),
             "EyedeeaPhotosNativeBridge"
@@ -963,6 +967,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
+                swipeRefreshLayout.contentCanScrollUp = false
                 
                 if (url != null && authRepository.isAuthenticated()) {
                     try {
@@ -1008,6 +1013,7 @@ class MainActivity : AppCompatActivity() {
                 persistLastUrl(url)
                 updateSettingsIconVisibility(url)
                 checkUrlAndInjectToken(view, url)
+                injectNativeScrollHook(view)
             }
 
             @RequiresApi(Build.VERSION_CODES.M)
@@ -1491,6 +1497,71 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(applicationContext, "Download failed: ${e.message}", Toast.LENGTH_LONG).show()
             Log.e("DOWNLOAD_ERROR", "Error downloading file: ${e.message}")
         }
+    }
+
+    private fun injectNativeScrollHook(webView: WebView?) {
+        val js = """
+            (function() {
+                function report(canScrollUp) {
+                    try {
+                        if (window.EyedeeaPhotosNativeBridge && window.EyedeeaPhotosNativeBridge.setContentCanScrollUp) {
+                            window.EyedeeaPhotosNativeBridge.setContentCanScrollUp(!!canScrollUp);
+                        }
+                    } catch (e) {}
+                }
+                function windowScrollTop() {
+                    return window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
+                }
+                function isShown(el) {
+                    if (!el || el.nodeType !== 1) return false;
+                    if (el.getClientRects().length === 0) return false;
+                    var style = window.getComputedStyle(el);
+                    return style.display !== 'none' && style.visibility !== 'hidden';
+                }
+                function nodeCanScrollUp(node) {
+                    while (node && node !== document && node !== document.documentElement) {
+                        if (node.scrollTop > 0) return true;
+                        node = node.parentNode;
+                    }
+                    return windowScrollTop() > 0;
+                }
+                function anyVisibleCanScrollUp() {
+                    if (windowScrollTop() > 0) return true;
+                    var nodes = document.querySelectorAll('.library-mobile-scroll, .overflow-y-auto, .overflow-auto, .overflow-y-scroll');
+                    for (var i = 0; i < nodes.length; i++) {
+                        var el = nodes[i];
+                        if (el.scrollTop > 0 && isShown(el)) return true;
+                    }
+                    return false;
+                }
+                if (window.__eyedeeaNativeScrollHook) {
+                    window.__eyedeeaNativeScrollHook();
+                    return;
+                }
+                window.__eyedeeaNativeScrollHook = function() {
+                    report(anyVisibleCanScrollUp());
+                };
+                document.addEventListener('scroll', function(event) {
+                    var target = event.target;
+                    if (!target || target === document || target === document.body || target === document.documentElement) {
+                        report(anyVisibleCanScrollUp());
+                        return;
+                    }
+                    if (target.scrollTop > 0) {
+                        report(true);
+                        return;
+                    }
+                    report(anyVisibleCanScrollUp());
+                }, true);
+                document.addEventListener('touchstart', function(event) {
+                    var touch = event.touches && event.touches[0];
+                    var node = touch ? document.elementFromPoint(touch.clientX, touch.clientY) : event.target;
+                    report(nodeCanScrollUp(node || event.target));
+                }, { capture: true, passive: true });
+                window.__eyedeeaNativeScrollHook();
+            })();
+        """.trimIndent()
+        webView?.evaluateJavascript(js, null)
     }
 
     private fun injectTokenOnly(webView: WebView?) {
