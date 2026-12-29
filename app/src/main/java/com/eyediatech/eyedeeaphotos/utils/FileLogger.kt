@@ -42,6 +42,8 @@ object FileLogger {
         writeToFile("WARN", tag, message)
     }
 
+    // Parallel uploads log from several threads, and SimpleDateFormat allows only one.
+    @Synchronized
     private fun writeToFile(level: String, tag: String, message: String) {
         val file = logFile ?: return
         try {
