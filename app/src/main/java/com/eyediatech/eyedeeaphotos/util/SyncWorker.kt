@@ -265,7 +265,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
         photoRepository.updateStatus(photo.id, "UPLOADING")
         try {
-            val response = RetrofitClient.instance.uploadPhotos(
+            val response = RetrofitClient.uploads.uploadPhotos(
                 "Bearer $token", householdId, sourceId, folderPath, scanAfterUpload,
                 listOf(photoPart), arrayOf(relativePath)
             )

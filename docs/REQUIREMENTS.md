@@ -30,7 +30,7 @@
   - Robust background syncing executed every 1 hour via `WorkManager`.
   - Automatic retry logic and connectivity awareness.
 - **Sync & Communication:**
-  - Uploads one photo per request, up to 3 at once. The first photo goes alone.
+  - Uploads one photo per request, up to 3 at once, each on its own connection. The first photo goes alone.
   - After a dropped connection, sends the rest one at a time. A second drop ends the run until the next retry.
   - A refused photo does not stop the others. A used-up allowance stops new uploads and keeps unsent photos in the queue.
   - Triggers server-side processing scans after successful uploads.
