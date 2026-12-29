@@ -8,7 +8,8 @@ interface PhotoDao {
     @Query("SELECT * FROM queued_photos ORDER BY addedTimestamp DESC")
     fun getAllQueuedPhotos(): Flow<List<QueuedPhoto>>
 
-    @Query("SELECT * FROM queued_photos WHERE status = 'PENDING' OR status = 'FAILED' OR status = 'UPLOADING'")
+    // Versions up to 1.19 wrote QUEUED when the allowance ran out and never picked those photos up again.
+    @Query("SELECT * FROM queued_photos WHERE status IN ('PENDING', 'FAILED', 'UPLOADING', 'QUEUED')")
     suspend fun getPhotosToUpload(): List<QueuedPhoto>
 
     @Query("UPDATE queued_photos SET status = 'PENDING' WHERE status = 'UPLOADING'")

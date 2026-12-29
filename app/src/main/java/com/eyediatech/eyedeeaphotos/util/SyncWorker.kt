@@ -9,7 +9,6 @@ import com.eyediatech.eyedeeaphotos.data.QueuedPhoto
 import com.eyediatech.eyedeeaphotos.repository.AuthRepository
 import com.eyediatech.eyedeeaphotos.repository.PhotoRepository
 import com.eyediatech.eyedeeaphotos.utils.FileLogger
-import org.json.JSONObject
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -153,59 +152,54 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
             val (curatedPhotos, rawPhotos) = photosToUpload.partition { it.destinationAlbum != null }
 
-            // 2. Batch Upload Raw Photos
+            var failedCount = 0
+
+            // 2. Upload raw photos, one per request and a few at a time
             if (rawPhotos.isNotEmpty()) {
-                val batchSize = 1 // Reduced from 20 for extreme slow network reliability
-                val batches = rawPhotos.chunked(batchSize)
-                FileLogger.d("SyncWorker", "Starting upload of ${rawPhotos.size} raw photos in ${batches.size} batches")
-                
-                for ((index, batch) in batches.withIndex()) {
-                    FileLogger.d("SyncWorker", "Uploading raw batch ${index + 1}/${batches.size}")
-                    uploadBatch(batch, token, householdId, sourceId, folderName, scanAfterUpload = true)
+                FileLogger.d("SyncWorker", "Starting upload of ${rawPhotos.size} raw photos")
+                val run = uploadInParallel(rawPhotos) { photo ->
+                    uploadPhoto(photo, token, householdId, sourceId, folderName, isRaw = true)
                 }
+                FileLogger.d("SyncWorker", "Raw upload finished: ${run.uploaded.size} uploaded, ${run.failedCount} failed")
+                // The server organizes what arrived on its own if this run ends early.
+                run.stopError?.let { throw it }
+                failedCount += run.failedCount
 
                 // 3. Explicit Scan Trigger for Raw
-                FileLogger.d("SyncWorker", "Triggering scan for raw processing...")
-                val scanResponse = RetrofitClient.instance.triggerScan(
-                    "Bearer $token", householdId, sourceId, "raw", "background", 4
-                )
-                FileLogger.d("SyncWorker", "Scan trigger result: ${scanResponse.code()}")
-                if (!scanResponse.isSuccessful) {
-                    val errorBody = scanResponse.errorBody()?.string().orEmpty()
-                    FileLogger.e("SyncWorker", "Scan trigger failed: ${scanResponse.code()} $errorBody")
-                    notifyUserVisibleFailure(
-                        title = "Could not organize photos",
-                        message = "Your photos uploaded, but we couldn't start organizing them. Open Upload and tap Auto Curate, or try Sync again later."
-                    )
-                } else {
-                    notifyUserVisibleSuccess(
-                        title = "Photos uploaded",
-                        message = "Uploaded ${rawPhotos.size} photo(s). Organizing them in the background."
-                    )
+                if (run.uploaded.isNotEmpty()) {
+                    triggerRawScan(token, householdId, sourceId, run.uploaded.size)
                 }
             }
 
-            // 4. Batch Upload Curated Photos
+            // 4. Upload curated photos
             if (curatedPhotos.isNotEmpty()) {
                 val byAlbum = curatedPhotos.groupBy { it.destinationAlbum!! }
                 for ((albumPath, albumPhotos) in byAlbum) {
-                    val batchSize = 1 // Reduced from 20 for extreme slow network reliability
-                    val batches = albumPhotos.chunked(batchSize)
                     FileLogger.d("SyncWorker", "Starting upload of ${albumPhotos.size} curated photos to $albumPath")
-                    
-                    val allUploadedFiles = mutableListOf<com.eyediatech.eyedeeaphotos.data.UploadedFile>()
-                    for ((index, batch) in batches.withIndex()) {
-                        FileLogger.d("SyncWorker", "Uploading curated batch ${index + 1}/${batches.size} to $albumPath")
-                        val uploadedFiles = uploadBatch(batch, token, householdId, sourceId, albumPath, scanAfterUpload = false)
-                        allUploadedFiles.addAll(uploadedFiles)
+                    val run = uploadInParallel(albumPhotos) { photo ->
+                        uploadPhoto(photo, token, householdId, sourceId, albumPath, isRaw = false)
                     }
+                    FileLogger.d("SyncWorker", "Curated upload finished: ${run.uploaded.size} uploaded, ${run.failedCount} failed")
 
-                    if (allUploadedFiles.isNotEmpty()) {
-                        triggerCuratedAnalysis(token, householdId, sourceId, albumPath, allUploadedFiles)
+                    // Uploaded photos have left the queue, so this is the only chance to analyze them.
+                    val uploadedFiles = run.uploaded.flatten()
+                    if (uploadedFiles.isNotEmpty()) {
+                        try {
+                            triggerCuratedAnalysis(token, householdId, sourceId, albumPath, uploadedFiles)
+                        } catch (e: java.io.IOException) {
+                            // Report why the upload stopped, not this follow-up failure.
+                            throw run.stopError ?: e
+                        }
                     }
+                    run.stopError?.let { throw it }
+                    failedCount += run.failedCount
                 }
             }
 
+            if (failedCount > 0) {
+                FileLogger.w("SyncWorker", "$failedCount photo(s) failed, will retry later")
+                return Result.retry()
+            }
             return Result.success()
         } catch (e: AllowanceExhaustedException) {
             FileLogger.w("SyncWorker", "Allowance exhausted, stopping sync")
@@ -219,107 +213,101 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         }
     }
 
-    private suspend fun uploadBatch(
-        batch: List<QueuedPhoto>, 
-        token: String, 
-        householdId: String, 
-        sourceId: String, 
-        folderName: String, 
-        scanAfterUpload: Boolean
-    ): List<com.eyediatech.eyedeeaphotos.data.UploadedFile> {
-        val photosParts = mutableListOf<MultipartBody.Part>()
-        val relativePathsParts = mutableListOf<okhttp3.RequestBody>()
-
-        for (photo in batch) {
-            val file = File(photo.internalPath)
-            if (file.exists() && file.length() > 0L) {
-                FileLogger.d("SyncWorker", "Adding to batch: ${file.name}")
-                val requestFile = file.asRequestBody("image/*".toMediaTypeOrNull())
-                photosParts.add(MultipartBody.Part.createFormData("photos", file.name, requestFile))
-                
-                val relPathStr = if (scanAfterUpload) "$folderName/${file.name}" else file.name
-                val relativePath = relPathStr.toRequestBody("text/plain".toMediaTypeOrNull())
-                relativePathsParts.add(relativePath)
-                
-                photoRepository.updateStatus(photo.id, "UPLOADING")
-            } else {
-                if (file.exists()) {
-                    FileLogger.w("SyncWorker", "Skipping empty file: ${file.name}")
-                    file.delete()
-                }
-                photoRepository.delete(photo)
-            }
-        }
-
-        if (photosParts.isEmpty()) return emptyList()
-
-        // For curated upload, folderPath is the destination folder (e.g. curated/...)
-        // For raw, it is "raw"
-        val folderPathStr = if (scanAfterUpload) "raw" else folderName
-        val folderPath = folderPathStr.toRequestBody("text/plain".toMediaTypeOrNull())
-        // Always pass "false" to the API to prevent the server from running expensive scans 
-        // after every single file. We trigger the scan explicitly at the end of the batch!
-        val scanAfterUploadBody = "false".toRequestBody("text/plain".toMediaTypeOrNull())
-        val authHeader = "Bearer $token"
-
-        val response = RetrofitClient.instance.uploadPhotos(
-            authHeader, householdId, sourceId, folderPath, scanAfterUploadBody, photosParts, relativePathsParts.toTypedArray()
+    private suspend fun triggerRawScan(token: String, householdId: String, sourceId: String, uploadedCount: Int) {
+        FileLogger.d("SyncWorker", "Triggering scan for raw processing...")
+        val scanResponse = RetrofitClient.instance.triggerScan(
+            "Bearer $token", householdId, sourceId, "raw", "background", 4
         )
-
-        FileLogger.d("SyncWorker", "Upload API response code: ${response.code()}")
-
-        if (response.isSuccessful) {
-            FileLogger.d("SyncWorker", "Batch upload successful. Cleaning up files.")
-            for (photo in batch) {
-                val file = File(photo.internalPath)
-                if (file.exists()) file.delete()
-                photoRepository.delete(photo)
-            }
-            return response.body()?.uploaded ?: emptyList()
+        FileLogger.d("SyncWorker", "Scan trigger result: ${scanResponse.code()}")
+        if (!scanResponse.isSuccessful) {
+            val errorBody = scanResponse.errorBody()?.string().orEmpty()
+            FileLogger.e("SyncWorker", "Scan trigger failed: ${scanResponse.code()} $errorBody")
+            notifyUserVisibleFailure(
+                title = "Could not organize photos",
+                message = "Your photos uploaded, but we couldn't start organizing them. Open Upload and tap Auto Curate, or try Sync again later."
+            )
         } else {
-            val errorMsg = response.errorBody()?.string() ?: "Unknown error"
-            FileLogger.e("SyncWorker", "Batch upload failed: ${response.code()} $errorMsg")
-            
-            if (response.code() == 409) {
-                try {
-                    val json = JSONObject(errorMsg)
-                    if (json.optString("code") == "UPLOAD_ALLOWANCE_EXHAUSTED") {
-                        val status = UploadAllowance.parse(errorMsg)
-                        if (status.uploadsEnabled != true) {
-                            UploadAllowance.saveResumeAt(applicationContext, status.uploadResumeAt)
-                            notifyUserVisibleFailure(
-                                title = "Upload allowance exhausted",
-                                message = UploadAllowance.blockedMessage(status.uploadResumeAt)
-                            )
-                        }
-                    }
-                } catch (e: Exception) {
-                    FileLogger.e("SyncWorker", "Failed to parse 409 error", e)
-                }
-                for (photo in batch) {
-                    photoRepository.updateStatus(photo.id, "QUEUED")
-                }
-                throw AllowanceExhaustedException()
-            } else if (response.code() == 503) {
-                try {
-                    val json = JSONObject(errorMsg)
-                    if (json.optString("code") == "LIMIT_EXCEEDED") {
-                        for (photo in batch) {
-                            photoRepository.updateStatus(photo.id, "QUEUED")
-                        }
-                        throw LimitExceededException()
-                    }
-                } catch (e: Exception) {
-                }
-            }
-            
-            for (photo in batch) {
-                photoRepository.updateStatus(photo.id, "FAILED")
-            }
-            throw Exception("Batch upload failed: $errorMsg")
+            notifyUserVisibleSuccess(
+                title = "Photos uploaded",
+                message = "Uploaded $uploadedCount photo(s). Organizing them in the background."
+            )
         }
     }
-    
+
+    /** Sends one photo and records its result in the queue. Runs for several photos at once. */
+    private suspend fun uploadPhoto(
+        photo: QueuedPhoto,
+        token: String,
+        householdId: String,
+        sourceId: String,
+        folderName: String,
+        isRaw: Boolean
+    ): UploadOutcome<List<com.eyediatech.eyedeeaphotos.data.UploadedFile>> {
+        val file = File(photo.internalPath)
+        if (!file.exists() || file.length() <= 0L) {
+            if (file.exists()) {
+                FileLogger.w("SyncWorker", "Skipping empty file: ${file.name}")
+                file.delete()
+            }
+            photoRepository.delete(photo)
+            return UploadOutcome.Skipped
+        }
+
+        val textType = "text/plain".toMediaTypeOrNull()
+        val photoPart = MultipartBody.Part.createFormData(
+            "photos", file.name, file.asRequestBody("image/*".toMediaTypeOrNull())
+        )
+        // Raw photos go to "raw" with the user's folder in the path. Curated photos go straight to their album.
+        val folderPath = (if (isRaw) "raw" else folderName).toRequestBody(textType)
+        val relativePath = (if (isRaw) "$folderName/${file.name}" else file.name).toRequestBody(textType)
+        // Always "false": the scan is triggered once, after every photo is sent.
+        val scanAfterUpload = "false".toRequestBody(textType)
+
+        photoRepository.updateStatus(photo.id, "UPLOADING")
+        try {
+            val response = RetrofitClient.instance.uploadPhotos(
+                "Bearer $token", householdId, sourceId, folderPath, scanAfterUpload,
+                listOf(photoPart), arrayOf(relativePath)
+            )
+            FileLogger.d("SyncWorker", "Upload of ${file.name}: ${response.code()}")
+
+            if (response.isSuccessful) {
+                file.delete()
+                photoRepository.delete(photo)
+                return UploadOutcome.Uploaded(response.body()?.uploaded ?: emptyList())
+            }
+
+            val errorBody = response.errorBody()?.string() ?: "Unknown error"
+            FileLogger.e("SyncWorker", "Upload of ${file.name} failed: ${response.code()} $errorBody")
+            val refusal = classifyUploadRefusal(response.code(), errorBody)
+            if (refusal == UploadRefusal.ALLOWANCE_EXHAUSTED) {
+                blockUntilAllowanceResumes(errorBody)
+            }
+            photoRepository.updateStatus(photo.id, refusal.queueStatus)
+            return when (refusal) {
+                UploadRefusal.ALLOWANCE_EXHAUSTED -> UploadOutcome.StopAll(AllowanceExhaustedException())
+                UploadRefusal.LIMIT_EXCEEDED -> UploadOutcome.StopAll(LimitExceededException())
+                UploadRefusal.PHOTO -> UploadOutcome.PhotoRejected("Upload refused: $errorBody")
+                UploadRefusal.SERVER -> UploadOutcome.ServerFailed("Upload failed: $errorBody")
+            }
+        } catch (e: java.io.IOException) {
+            FileLogger.e("SyncWorker", "Connection failed while uploading ${file.name}", e)
+            photoRepository.updateStatus(photo.id, "PENDING")
+            return UploadOutcome.NetworkFailed(e)
+        }
+    }
+
+    private fun blockUntilAllowanceResumes(errorBody: String) {
+        val status = UploadAllowance.parse(errorBody)
+        if (status.uploadsEnabled != true) {
+            UploadAllowance.saveResumeAt(applicationContext, status.uploadResumeAt)
+            notifyUserVisibleFailure(
+                title = "Upload allowance exhausted",
+                message = UploadAllowance.blockedMessage(status.uploadResumeAt)
+            )
+        }
+    }
+
     class AllowanceExhaustedException : Exception("Upload allowance exhausted")
     class LimitExceededException : Exception("Limit exceeded")
 

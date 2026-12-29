@@ -10,6 +10,14 @@ import okhttp3.Response
 
 class AuthInterceptor(private val context: Context, private val authRepository: AuthRepository) : Interceptor {
 
+    private val tokenRefresh = SingleTokenRefresh(
+        currentToken = { authRepository.getToken() },
+        refresh = {
+            val refreshToken = authRepository.getRefreshToken()
+            !refreshToken.isNullOrEmpty() && performTokenRefresh(refreshToken)
+        }
+    )
+
     override fun intercept(chain: Interceptor.Chain): Response {
         var request = chain.request()
 
@@ -20,6 +28,7 @@ class AuthInterceptor(private val context: Context, private val authRepository: 
         }
 
         // 1. Preemptive token refresh if within 60s of expiry
+        val tokenBeforeCheck = authRepository.getToken()
         val expiresAt = authRepository.getExpiresAt()
         val now = System.currentTimeMillis()
         if (expiresAt > 0 && expiresAt - now < 60000) {
@@ -27,7 +36,7 @@ class AuthInterceptor(private val context: Context, private val authRepository: 
             if (!refreshToken.isNullOrEmpty()) {
                 // performTokenRefresh now handles logging out if explicitly rejected (401/400)
                 // If it returns false (e.g. due to network error), we do NOT log out.
-                val refreshSuccess = performTokenRefresh(refreshToken)
+                val refreshSuccess = tokenRefresh.refreshIfStillCurrent(tokenBeforeCheck)
                 if (!refreshSuccess) {
                     // Let the request proceed with the old token. If the server throws 401, the reactive check will handle it.
                     // If it's a network error, the call will fail normally without wiping the user's session.
@@ -59,7 +68,7 @@ class AuthInterceptor(private val context: Context, private val authRepository: 
             val refreshToken = authRepository.getRefreshToken()
             if (!refreshToken.isNullOrEmpty()) {
                 // performTokenRefresh now handles logging out if explicitly rejected
-                val refreshSuccess = performTokenRefresh(refreshToken)
+                val refreshSuccess = tokenRefresh.refreshIfStillCurrent(token)
                 if (refreshSuccess) {
                     val newToken = authRepository.getToken()
                     if (!newToken.isNullOrEmpty()) {
@@ -77,14 +86,8 @@ class AuthInterceptor(private val context: Context, private val authRepository: 
         return response
     }
 
-    @Synchronized
+    /** Call only through [tokenRefresh], so that a refresh token is never sent twice. */
     private fun performTokenRefresh(refreshToken: String): Boolean {
-        // Prevent multiple threads from refreshing simultaneously
-        val currentToken = authRepository.getToken()
-        val currentRefreshToken = authRepository.getRefreshToken()
-        
-        // If another thread already refreshed successfully (token doesn't match what we started with?),
-        // Wait, just try refresh
         try {
             val call = RetrofitClient.instance.refreshSync(RefreshRequest(refreshToken))
             val response = call.execute()
