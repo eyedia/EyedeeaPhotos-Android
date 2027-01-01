@@ -144,13 +144,14 @@
         android:layout_marginBottom="68dp"
         android:visibility="invisible">
 
-        <androidx.mediarouter.app.MediaRouteButton
+        <com.eyediatech.eyedeeaphotos.LocalNetworkCastButton
             android:id="@+id/custom_cast_button"
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:padding="12dp"
             android:background="@drawable/circle_avatar_bg"
             android:backgroundTint="#0EA5E9"
+            app:mediaRouteButtonTint="@android:color/white"
             android:elevation="4dp"/>
     </FrameLayout>
 

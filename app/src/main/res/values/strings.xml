@@ -50,4 +50,7 @@
     <!-- Replace this with your actual Custom Web Receiver App ID once generated in Google Cast Console -->
     <string name="cast_app_id">6D28D1F5</string> <!-- Default Receiver for initial setup, requires replace for custom -->
     <string name="cast">Cast</string>
+    <string name="cast_local_network_title">Allow access to nearby devices</string>
+    <string name="cast_local_network_message">Android needs this permission to find Chromecasts on your Wi-Fi. Turn on Nearby devices for Eyedeea Photos in Settings, then tap Cast again.</string>
+    <string name="cast_local_network_settings">Open settings</string>
 </resources>

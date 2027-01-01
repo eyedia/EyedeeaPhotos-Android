@@ -153,6 +153,44 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Android 17 blocks Chromecast discovery until the user allows local network access.
+    private val requestLocalNetworkLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            findViewById<LocalNetworkCastButton>(R.id.custom_cast_button)?.showDialog()
+        } else if (!isFinishing) {
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.cast_local_network_title)
+                .setMessage(R.string.cast_local_network_message)
+                .setPositiveButton(R.string.cast_local_network_settings) { _, _ ->
+                    startActivity(
+                        Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", packageName, null)
+                        )
+                    )
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+    }
+
+    private fun setUpCastButton() {
+        val castButton = findViewById<LocalNetworkCastButton>(R.id.custom_cast_button)
+        CastButtonFactory.setUpMediaRouteButton(applicationContext, castButton)
+        castButton.canShowDevices = {
+            val allowed = Build.VERSION.SDK_INT < 37 || ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACCESS_LOCAL_NETWORK
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!allowed) {
+                requestLocalNetworkLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+            }
+            allowed
+        }
+    }
+
     private val requestLocationPermissionLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { _ ->
@@ -474,8 +512,7 @@ class MainActivity : AppCompatActivity() {
             }
             
             // Set up the custom Cast button in the pop-up menu
-            val customCastButton = findViewById<androidx.mediarouter.app.MediaRouteButton>(R.id.custom_cast_button)
-            CastButtonFactory.setUpMediaRouteButton(applicationContext, customCastButton)
+            setUpCastButton()
             
         } catch (e: Exception) {
             Log.e("CAST_DEBUG", "Failed to initialize CastContext", e)
@@ -557,8 +594,7 @@ class MainActivity : AppCompatActivity() {
             }
             
             // Set up the custom Cast button in the pop-up menu
-            val customCastButton = findViewById<androidx.mediarouter.app.MediaRouteButton>(R.id.custom_cast_button)
-            CastButtonFactory.setUpMediaRouteButton(applicationContext, customCastButton)
+            setUpCastButton()
 
         } catch (e: Exception) {
             Log.e("CAST_DEBUG", "Failed to initialize CastContext", e)
